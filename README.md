@@ -1,4 +1,4 @@
-# Reminder&Votes-CtrlAltDefeat (v0.0.67)
+# Reminder&Votes-CtrlAltDefeat (v0.0.68)
 
 Foundry VTT module for Mission Control reminders, MVP voting, and Closing Polls.
 
@@ -7,11 +7,12 @@ Foundry VTT module for Mission Control reminders, MVP voting, and Closing Polls.
 - Verified: 14
 - Systems: D&D 5e (`dnd5e`) and Mutants & Masterminds 3e (`mutants-and-masterminds-3e`)
 
-## Release v0.0.67
-- MVP roster, manual includes, guest stars, and selected-token fallback accept Mutants & Masterminds heroes (`personnage`) as well as D&D characters.
-- Configure Content and Session Sounds read the live text fields on Save and replace the saved flag, so edited reminder text, Discord text, poll labels, and sound paths stay saved.
-- Changing Foundry card text and saving refreshes the matching Discord text when that Discord box was not edited separately.
-- Closing Poll ledger appends keep journal text the GM just saved in an open editor.
+## Release v0.0.68
+- **Configure Content Save All** now writes to a **world setting**, so closing poll titles, pre-flight checklist/boarding, character facts, session highlights/survey, and outro actually persist across reloads for every GM.
+- Session Sounds also save to a world setting (same fix).
+- Session Highlights / Survey (Poll button) is now editable in Configure Content and is included in Save All.
+- Legacy user-flag content/sounds are migrated once into world settings on load, then cleared so old and new storage cannot disagree.
+- Save All prefers the live form draft so Foundry Dialog teardown cannot wipe edits before they are written.
 
 ## Usage
 1. **Delete** the old `Data/modules/reminder_votes_ctrlaltdefeat` folder completely before installing (clears stale compendium cache from older releases).
@@ -19,6 +20,7 @@ Foundry VTT module for Mission Control reminders, MVP voting, and Closing Polls.
 3. Vote listeners auto-register for **every client** (players do **not** need to run a macro).
 4. GM: open the **Reminder&Votes Mission Control** pack and run **Open Mission Control**.
 5. Optional: **Configure Settings → Module Settings → Reminder&Votes-CtrlAltDefeat** for performance and window options.
+6. Edit reminder text via **Configure Content** → **Save All**. Changes are stored in world settings and reload with the world.
 
 ## Performance (0.0.66)
 - Idle state is **event-driven**: no timer intervals, no chat/journal/compendium polling, no repeated DOM scans.
@@ -37,7 +39,7 @@ Foundry VTT module for Mission Control reminders, MVP voting, and Closing Polls.
 - Short sessions (≤15m) use a 90% fallback for the 15 Minute Warning so it can still be tested.
 - Bottom-left countdown overlay is **draggable**; position is saved per-client in localStorage.
 - Use **Reset Position** on the overlay or **Show Countdown** in Mission Control.
-- Sound uses `playRvSound` fallbacks; chat/UI notifications still fire if audio fails.
+- Sound uses `playRvSound` fallbacks; chat/UI notifications still work if audio fails.
 
 ## Discord copy
 - Discord copy options paste the **full** Foundry card content as Discord markdown (not a short summary).
@@ -53,7 +55,7 @@ Foundry VTT module for Mission Control reminders, MVP voting, and Closing Polls.
 - **Reveal Closing** (and **Log Closing Poll**) writes a GM-only journal page to **📋 Closing Poll Ledger**.
 
 ## Compendium
-This release ships **one** pack (`rv-mission-control-0067`) with **one** macro: **Open Mission Control**.
+This release ships **one** pack (`rv-mission-control-0068`) with **one** macro: **Open Mission Control**.
 
 If Foundry still shows two macros after install, delete the old module folder from Foundry `Data/modules` and reinstall — Foundry may preserve stale LevelDB compendium cache data from older pack names.
 
@@ -64,29 +66,6 @@ Set the Mission Control theme color to RGB(6, 30, 90) / `#061e5a` to reveal Deve
 - Patreon: https://www.patreon.com/Ctrl_Alt_Defeat
 - Discord: https://discord.gg/fBf7xw2bmB
 
-## Release
-v0.0.66 — Adds Closing Poll auto-launch after all connected MVP voters submit, adds the 5-star review request card between the referral prompt and social links, keeps the 0.0.66 lightweight/event-driven background behavior, and updates diagnostics/settings for the new poll flow.
-
-
-## Release v0.0.66
-Adds End Session Flow, one-time missing MVP vote tracker, GM whisper reminder buttons, Force Launch Closing Poll, and diagnostic rows for the end-session flow while keeping the lightweight/event-driven background behavior.
-
-
-## 0.0.66
-- MVP Reveal now auto-launches the Closing Poll when enabled.
-- 5-star review request is gated behind high Closing Poll scores and no low numeric scores.
-- Closing Poll ledger uses append/new color-coded entries so old journal records are not overwritten.
-
-## 0.0.66
-
-- Adds Preserve Chat Position After Voting setting.
-- Vote clicks now save and restore the player's chat scroll position so the chat sidebar does not jump to the bottom unless the player was already near the bottom.
-- Keeps the 5-star review card gated behind Closing Poll score checks and removes the defensive referral-card inline review fallback.
-- Keeps the lightweight event-driven 0.0.60+ performance model.
-
-
-## 0.0.66
-
-- Suppresses duplicate Missing MVP Vote tracker/whisper actions when Foundry fires both direct and fallback chat click handlers.
-- Debounces all Reminder&Votes chat card buttons, including GM utility buttons, to prevent double notifications.
-- Keeps MVP and Closing Poll behavior unchanged.
+## Prior releases
+- **0.0.67** — Mutants & Masterminds heroes in MVP roster; Configure Content / Session Sounds replace saved flags on Save.
+- **0.0.66** — Closing Poll auto-launch, End Session Flow, review request gating, lightweight/event-driven background behavior.

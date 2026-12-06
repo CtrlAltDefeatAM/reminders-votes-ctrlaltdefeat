@@ -1,5 +1,5 @@
 // =============================================================
-// Reminder&Votes-CtrlAltDefeat (module) v0.0.67 — settings, pop-out, event-driven idle
+// Reminder&Votes-CtrlAltDefeat (module) v0.0.68 — settings, pop-out, event-driven idle
 // Module id: reminder_votes_ctrlaltdefeat
 // Converted from ReminderVotesV14_TestMacro.js (working source of truth).
 // Vote listeners auto-register for EVERY client on ready.
@@ -11,6 +11,8 @@ const ledgerName = "🏆 Campaign Rewards Ledger";
 const closingPollLedgerName = "📋 Closing Poll Ledger";
 const CONTROL_CONTENT = "RV_CONTROL_MESSAGE";
 const DEVELOPER_COLOR = "#061e5a";
+const CUSTOM_CONTENT_SETTING = "customContentConfig";
+const SOUND_PREFS_SETTING = "sessionSoundPrefs";
 
 const MC_CLOSING_POLL_DEFAULTS = {
     questions: [
@@ -43,8 +45,8 @@ if (!window[NS]) {
     window[NS] = {
         macroModeActive: false,
         moduleModeActive: true,
-        expectedVersion: "0.0.67",
-        moduleBuildVersion: "0.0.67",
+        expectedVersion: "0.0.68",
+        moduleBuildVersion: "0.0.68",
         handlersRegistered: false,
         hooksInitialized: false,
         registerVoteListenersCalled: false,
@@ -194,8 +196,8 @@ if (!window[NS]) {
 const RV = window[NS];
 RV.macroModeActive = false;
 RV.moduleModeActive = true;
-RV.expectedVersion = "0.0.67";
-RV.moduleBuildVersion = "0.0.67";
+RV.expectedVersion = "0.0.68";
+RV.moduleBuildVersion = "0.0.68";
 RV.closingPollExpectedVoterIdsByPoll = RV.closingPollExpectedVoterIdsByPoll || {};
 RV.reviewRequestPostedForPollIds = RV.reviewRequestPostedForPollIds || {};
 
@@ -438,6 +440,24 @@ function registerReminderVotesSettings() {
             type: Boolean,
             default: true
         });
+        // World-scoped content/sound prefs — survives reloads and is shared for all GMs.
+        // Hidden from the Module Settings UI; edited via Configure Content / Session Sounds.
+        game.settings.register(NS, CUSTOM_CONTENT_SETTING, {
+            name: "Mission Control Custom Content",
+            hint: "Persisted Configure Content data (closing poll titles, checklist/boarding, character facts, survey, outro).",
+            scope: "world",
+            config: false,
+            type: Object,
+            default: {}
+        });
+        game.settings.register(NS, SOUND_PREFS_SETTING, {
+            name: "Mission Control Session Sounds",
+            hint: "Persisted Session Sounds paths and volumes.",
+            scope: "world",
+            config: false,
+            type: Object,
+            default: {}
+        });
         RV.settingsRegistered = true;
     } catch (err) {
         console.error(`${NS}: settings registration failed`, err);
@@ -504,7 +524,7 @@ function setLocalVote(userId, pollId, questionKey, value) {
 }
 
 function getClosingPollConfig() {
-    const custom = game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG);
+    const custom = readStoredCustomContentRaw();
     if (custom?.closingPoll && Array.isArray(custom.closingPoll.questions) && Array.isArray(custom.closingPoll.scaleLabels)) {
         return custom.closingPoll;
     }
@@ -630,12 +650,39 @@ function getDefaultCustomContentConfig() {
             html: getDefaultCharacterFactsHtml(),
             discord: getDefaultCharacterFactsDiscord()
         },
+        survey: {
+            html: getDefaultSurveyHtml(),
+            discord: getDefaultSurveyDiscord()
+        },
         mvpRoster: { manualActorIds: [] }
     };
 }
 
+function readSettingObject(key) {
+    try {
+        if (!game?.settings?.get) return null;
+        const value = game.settings.get(NS, key);
+        if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+        if (!Object.keys(value).length) return null;
+        return value;
+    } catch (_e) {
+        return null;
+    }
+}
+
+function readStoredCustomContentRaw() {
+    const fromSetting = readSettingObject(CUSTOM_CONTENT_SETTING);
+    if (fromSetting) return fromSetting;
+    // Legacy: older builds stored content on the GM user flag (did not always persist).
+    try {
+        const fromFlag = game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG);
+        if (fromFlag && typeof fromFlag === "object") return fromFlag;
+    } catch (_e) { /* ignore */ }
+    return null;
+}
+
 function getCustomContentConfig() {
-    const stored = game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG);
+    const stored = readStoredCustomContentRaw();
     const defaults = getDefaultCustomContentConfig();
     if (!stored || typeof stored !== "object") return defaults;
     return {
@@ -645,6 +692,7 @@ function getCustomContentConfig() {
         outro: pickStoredTextSection(stored.outro, defaults.outro),
         checklist: pickStoredTextSection(stored.checklist, defaults.checklist),
         characterFacts: pickStoredTextSection(stored.characterFacts, defaults.characterFacts),
+        survey: pickStoredTextSection(stored.survey, defaults.survey),
         mvpRoster: {
             manualActorIds: Array.isArray(stored.mvpRoster?.manualActorIds)
                 ? [...stored.mvpRoster.manualActorIds]
@@ -654,13 +702,17 @@ function getCustomContentConfig() {
 }
 
 async function saveCustomContentConfig(nextConfig) {
-    const user = game.user;
-    if (!user) throw new Error("No user is available to save content.");
+    if (!game?.settings?.set) throw new Error("Foundry settings API is not available.");
     const clean = JSON.parse(JSON.stringify(nextConfig));
     clean.savedAt = Date.now();
-    // Replace the whole flag. setFlag merges objects, which can keep old text.
-    await user.unsetFlag("world", MC_CUSTOM_CONTENT_FLAG);
-    await user.setFlag("world", MC_CUSTOM_CONTENT_FLAG, clean);
+    // Full replace into a world setting so edits survive reload for every GM.
+    await game.settings.set(NS, CUSTOM_CONTENT_SETTING, clean);
+    // Clear legacy user-flag copy so old/new storage cannot disagree.
+    try {
+        if (game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG)) {
+            await game.user.unsetFlag("world", MC_CUSTOM_CONTENT_FLAG);
+        }
+    } catch (_e) { /* ignore legacy cleanup */ }
     return clean;
 }
 
@@ -669,7 +721,7 @@ async function resetCustomContentSection(sectionKey) {
     const defaults = getDefaultCustomContentConfig();
     if (sectionKey === "closingPoll") {
         config.closingPoll = defaults.closingPoll;
-        await game.user.unsetFlag("world", MC_CLOSING_POLL_FLAG);
+        try { await game.user?.unsetFlag?.("world", MC_CLOSING_POLL_FLAG); } catch (_e) { /* ignore */ }
     } else if (defaults[sectionKey]) {
         config[sectionKey] = JSON.parse(JSON.stringify(defaults[sectionKey]));
     }
@@ -695,8 +747,9 @@ function getCharacterFactsContent() {
 }
 
 function getSurveyContent() {
-    const html = sanitizeCardHtml(surveyContent.html);
-    return { html, discord: getFullDiscordText({ html, discord: surveyContent.discord }) };
+    const c = getCustomContentConfig().survey;
+    const html = sanitizeCardHtml(c.html);
+    return { html, discord: getFullDiscordText({ html, discord: c.discord }) };
 }
 
 function isGuestStarActor(actor) {
@@ -1510,8 +1563,18 @@ function buildClosingPollCardContent(questionKey, pollId, selectedValue) {
     return `<style>[data-rv-action="closing-vote"]:not([disabled]):hover{background:#38bdf8 !important; color:#0f172a !important; box-shadow:0 0 12px #38bdf8 !important;}</style><div style="${st.closingCardStyle}"><p style="${st.closingBodyStyle} margin-bottom:3px; font-weight:bold;">${q.label}</p><div style="display:flex; flex-wrap:wrap; justify-content:center; gap:1px;">${btns}</div></div>`;
 }
 
+function readStoredSoundPrefsRaw() {
+    const fromSetting = readSettingObject(SOUND_PREFS_SETTING);
+    if (fromSetting) return fromSetting;
+    try {
+        const fromFlag = game.user?.getFlag?.("world", MC_SOUND_PREFS_FLAG);
+        if (fromFlag && typeof fromFlag === "object") return fromFlag;
+    } catch (_e) { /* ignore */ }
+    return null;
+}
+
 function getSessionSoundPrefs() {
-    const stored = game.user?.getFlag?.("world", MC_SOUND_PREFS_FLAG);
+    const stored = readStoredSoundPrefsRaw();
     if (stored && typeof stored.wrapSound === "string" && typeof stored.breakSound === "string") {
         return {
             wrapSound: stored.wrapSound,
@@ -1521,6 +1584,24 @@ function getSessionSoundPrefs() {
         };
     }
     return { ...MC_SOUND_DEFAULTS };
+}
+
+async function saveSessionSoundPrefs(nextPrefs) {
+    if (!game?.settings?.set) throw new Error("Foundry settings API is not available.");
+    const clean = {
+        wrapSound: String(nextPrefs.wrapSound || MC_SOUND_DEFAULTS.wrapSound),
+        breakSound: String(nextPrefs.breakSound || MC_SOUND_DEFAULTS.breakSound),
+        wrapVolume: Math.max(0, Math.min(1, Number(nextPrefs.wrapVolume) || 0.8)),
+        breakVolume: Math.max(0, Math.min(1, Number(nextPrefs.breakVolume) || 0.8)),
+        savedAt: Date.now()
+    };
+    await game.settings.set(NS, SOUND_PREFS_SETTING, clean);
+    try {
+        if (game.user?.getFlag?.("world", MC_SOUND_PREFS_FLAG)) {
+            await game.user.unsetFlag("world", MC_SOUND_PREFS_FLAG);
+        }
+    } catch (_e) { /* ignore legacy cleanup */ }
+    return clean;
 }
 
 function asHtmlElement(html) {
@@ -2606,9 +2687,9 @@ function runDiagnostic() {
     {
         const mod = game.modules?.get?.(NS);
         const loadedVer = mod?.version ?? "(not loaded)";
-        add("Expected version", true, "0.0.67");
+        add("Expected version", true, "0.0.68");
         add("Loaded module version", !!mod?.version, loadedVer, !mod?.version);
-        add("Version matches 0.0.67", loadedVer === "0.0.67", loadedVer);
+        add("Version matches 0.0.68", loadedVer === "0.0.68", loadedVer);
         add("Module mode active", RV.moduleModeActive === true, RV.moduleModeActive ? "yes" : "no");
         add("Macro mode active", RV.macroModeActive !== true, RV.macroModeActive ? "yes (unexpected)" : "no");
         add("Module id matches reminder_votes_ctrlaltdefeat", mod?.id === NS, mod?.id ?? "(missing)");
@@ -2631,23 +2712,28 @@ function runDiagnostic() {
     add("Closing Poll records count", true, String((window.MC_ClosingPollRecords || []).length));
 
     const customCfg = getCustomContentConfig();
-    const customFlag = game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG);
+    const customStored = readStoredCustomContentRaw();
+    const customFromWorld = readSettingObject(CUSTOM_CONTENT_SETTING);
     const mvpSnap = RV.lastMvpRosterSnapshot || {};
     getMvpEligibleActors();
 
     plainLines.push("--- Content config ---");
-    add("MC_CUSTOM_CONTENT_FLAG readable", !!MC_CUSTOM_CONTENT_FLAG, MC_CUSTOM_CONTENT_FLAG);
-    add("Custom content flag stored", !!customFlag, customFlag ? "yes" : "defaults only", !customFlag);
-    const outroStored = customFlag?.outro?.html;
+    add("Custom content setting key", !!CUSTOM_CONTENT_SETTING, CUSTOM_CONTENT_SETTING);
+    add("Custom content stored (world setting)", !!customFromWorld, customFromWorld ? "yes" : "no", !customFromWorld);
+    add("Custom content readable", !!customStored, customStored ? "yes" : "defaults only", !customStored);
+    const outroStored = customStored?.outro?.html;
     if (outroStored && outroStored !== getDefaultOutroHtml()) add("Custom outro saved", true, "custom saved");
     else add("Custom outro saved", false, "default", true);
-    const checklistStored = customFlag?.checklist?.html;
+    const checklistStored = customStored?.checklist?.html;
     if (checklistStored && checklistStored !== getDefaultChecklistHtml()) add("Custom checklist saved", true, "custom saved");
     else add("Custom checklist saved", false, "default", true);
-    const factsStored = customFlag?.characterFacts?.html;
+    const factsStored = customStored?.characterFacts?.html;
     if (factsStored && factsStored !== getDefaultCharacterFactsHtml()) add("Custom character facts saved", true, "custom saved");
     else add("Custom character facts saved", false, "default", true);
-    if (customFlag?.closingPoll?.questions && JSON.stringify(customFlag.closingPoll) !== JSON.stringify(getDefaultCustomContentConfig().closingPoll)) {
+    const surveyStored = customStored?.survey?.html;
+    if (surveyStored && surveyStored !== getDefaultSurveyHtml()) add("Custom survey/highlights saved", true, "custom saved");
+    else add("Custom survey/highlights saved", false, "default", true);
+    if (customStored?.closingPoll?.questions && JSON.stringify(customStored.closingPoll) !== JSON.stringify(getDefaultCustomContentConfig().closingPoll)) {
         add("Custom closing poll saved", true, "custom saved");
     } else {
         add("Custom closing poll saved", false, "default", true);
@@ -3219,6 +3305,7 @@ function getDefaultChecklistDiscord() {
 }
 function getDefaultCharacterFactsHtml() { return factsContent.html.trim(); }
 function getDefaultCharacterFactsDiscord() { return factsContent.discord; }
+function getDefaultSurveyHtml() { return surveyContent.html.trim(); }
 function getDefaultSurveyDiscord() { return surveyContent.discord; }
 
 const MC_CONFIG_DIALOG_STYLE = `
@@ -3900,8 +3987,7 @@ function renderSoundConfigDialog() {
                         return trimmed || fallback;
                     };
                     try {
-                        await game.user.unsetFlag("world", MC_SOUND_PREFS_FLAG);
-                        await game.user.setFlag("world", MC_SOUND_PREFS_FLAG, {
+                        await saveSessionSoundPrefs({
                             wrapSound: readText("#mc-snd-wrap", MC_SOUND_DEFAULTS.wrapSound),
                             breakSound: readText("#mc-snd-break", MC_SOUND_DEFAULTS.breakSound),
                             wrapVolume: (Number(root.find("#mc-snd-wrap-vol").val()) || 80) / 100,
@@ -3917,9 +4003,14 @@ function renderSoundConfigDialog() {
             reset: {
                 label: "Reset",
                 icon: "<i class='fas fa-undo'></i>",
-                callback: () => {
-                    game.user.unsetFlag("world", MC_SOUND_PREFS_FLAG);
-                    ui.notifications.info("Session sounds reset to default.");
+                callback: async () => {
+                    try {
+                        await game.settings.set(NS, SOUND_PREFS_SETTING, {});
+                        try { await game.user?.unsetFlag?.("world", MC_SOUND_PREFS_FLAG); } catch (_e) { /* ignore */ }
+                        ui.notifications.info("Session sounds reset to default.");
+                    } catch (err) {
+                        ui.notifications.error(`Reset failed: ${err?.message || err}`);
+                    }
                 }
             },
             cancel: { label: "Cancel", icon: "<i class='fas fa-times'></i>" }
@@ -4022,6 +4113,19 @@ function buildContentEditorDialog() {
             </div>
         </div>
         <div class="mc-config-section">
+            <h4><i class="fas fa-poll-h"></i> Session Highlights / Survey (Poll)</h4>
+            <label class="mc-config-label">Session Highlights Foundry HTML</label>
+            <textarea class="mc-config-textarea" id="mc-cfg-survey-html">${escapeTextarea(config.survey.html)}</textarea>
+            <label class="mc-config-label">Discord copy text, full version copied to Discord</label>
+            <p style="font-size:10px;color:#fbbf24;margin:0 0 4px 0;">If this is blank or too short, Reminder&Votes will auto-generate a full Discord version from the Foundry HTML.</p>
+            <textarea class="mc-config-textarea" id="mc-cfg-survey-discord" style="min-height:70px;">${escapeTextarea(config.survey.discord)}</textarea>
+            <div class="mc-config-row">
+                <button type="button" class="mc-config-btn" id="mc-regen-survey-discord">Regenerate Discord From Foundry HTML</button>
+                <button type="button" class="mc-config-btn" id="mc-preview-survey">Preview Session Highlights</button>
+                <button type="button" class="mc-config-btn" id="mc-reset-survey">Reset Session Highlights</button>
+            </div>
+        </div>
+        <div class="mc-config-section">
             <h4><i class="fas fa-users"></i> Campaign Players / Manual Includes</h4>
             <p style="font-size:10px;color:#94a3b8;margin:0 0 8px 0;">MVP Vote uses <b>connected active users only</b> by default. Offline players below are informational unless you manually include them.</p>
             <ul class="mc-config-list">
@@ -4108,11 +4212,15 @@ function buildContentEditorDialog() {
             html: sanitizeCardHtml(textOrBlank("#mc-cfg-facts-html")),
             discord: textOrBlank("#mc-cfg-facts-discord")
         };
+        next.survey = {
+            html: sanitizeCardHtml(textOrBlank("#mc-cfg-survey-html")),
+            discord: textOrBlank("#mc-cfg-survey-discord")
+        };
         return next;
     };
 
     const applyTextEdits = (next, previous) => {
-        for (const key of ["outro", "checklist", "characterFacts"]) {
+        for (const key of ["outro", "checklist", "characterFacts", "survey"]) {
             const prev = previous?.[key] || {};
             const cur = next[key] || { html: "", discord: "" };
             const htmlChanged = String(cur.html || "") !== String(prev.html || "");
@@ -4122,6 +4230,16 @@ function buildContentEditorDialog() {
         }
         return next;
     };
+
+    const resolveSavePayload = (html) => {
+        // Prefer live form fields while they still exist; fall back to the input-synced draft
+        // because Foundry Dialog can tear down fields before an async Save finishes.
+        const fromForm = collectConfigFromForm(html);
+        if (fromForm) return fromForm;
+        if (dialogRef?._rvDraft) return JSON.parse(JSON.stringify(dialogRef._rvDraft));
+        return null;
+    };
+
     dialogRef = new Dialog({
         title: "Configure Content",
         content,
@@ -4133,18 +4251,26 @@ function buildContentEditorDialog() {
                 callback: async (html) => {
                     try {
                         const previous = getCustomContentConfig();
-                        const next = collectConfigFromForm(html);
+                        // Capture synchronously before any await — Dialog may close immediately.
+                        const next = resolveSavePayload(html);
                         if (!next) {
                             ui.notifications.error("Could not read the content text. Nothing was saved.");
-                            return;
+                            return false;
                         }
                         applyTextEdits(next, previous);
                         next.mvpRoster = previous.mvpRoster || { manualActorIds: [] };
                         await saveCustomContentConfig(next);
-                        ui.notifications.info("Mission Control content saved.");
+                        // Verify the world setting actually received the write.
+                        const verified = readSettingObject(CUSTOM_CONTENT_SETTING);
+                        if (!verified) {
+                            ui.notifications.error("Save reported success but content was not found in world settings.");
+                            return false;
+                        }
+                        ui.notifications.info("Mission Control content saved to world settings.");
                     } catch (err) {
                         console.error("Reminder&Votes content save failed", err);
                         ui.notifications.error(`Save failed: ${err?.message || err}`);
+                        return false;
                     }
                 }
             },
@@ -4261,6 +4387,12 @@ function buildContentEditorDialog() {
                 dialogRef.close();
                 buildContentEditorDialog();
             });
+            dlgHtml.find("#mc-reset-survey").click(async () => {
+                await resetCustomContentSection("survey");
+                ui.notifications.info("Session Highlights reset.");
+                dialogRef.close();
+                buildContentEditorDialog();
+            });
             dlgHtml.find("#mc-regen-outro-discord").click(() => {
                 const htmlVal = dlgHtml.find("#mc-cfg-outro-html").val() || "";
                 dlgHtml.find("#mc-cfg-outro-discord").val(htmlToDiscordMarkdown(htmlVal));
@@ -4276,6 +4408,11 @@ function buildContentEditorDialog() {
                 dlgHtml.find("#mc-cfg-facts-discord").val(htmlToDiscordMarkdown(htmlVal));
                 ui.notifications.info("Character Facts Discord regenerated from Foundry HTML (not saved until Save All).");
             });
+            dlgHtml.find("#mc-regen-survey-discord").click(() => {
+                const htmlVal = dlgHtml.find("#mc-cfg-survey-html").val() || "";
+                dlgHtml.find("#mc-cfg-survey-discord").val(htmlToDiscordMarkdown(htmlVal));
+                ui.notifications.info("Session Highlights Discord regenerated from Foundry HTML (not saved until Save All).");
+            });
             dlgHtml.find("#mc-preview-outro").click(() => {
                 const next = collectConfigFromForm(dlgHtml);
                 shareText({ html: next.outro.html, discord: next.outro.discord, whisperPreview: true });
@@ -4287,6 +4424,10 @@ function buildContentEditorDialog() {
             dlgHtml.find("#mc-preview-facts").click(() => {
                 const next = collectConfigFromForm(dlgHtml);
                 shareText({ html: next.characterFacts.html, discord: next.characterFacts.discord, whisperPreview: true });
+            });
+            dlgHtml.find("#mc-preview-survey").click(() => {
+                const next = collectConfigFromForm(dlgHtml);
+                shareText({ html: next.survey.html, discord: next.survey.discord, whisperPreview: true });
             });
             dlgHtml.find("#mc-export-config").click(() => {
                 const next = collectConfigFromForm(dlgHtml);
@@ -4968,13 +5109,13 @@ function ensureReminderVotesState() {
     }
     RV.macroModeActive = false;
     RV.moduleModeActive = true;
-    RV.expectedVersion = "0.0.67";
-    RV.moduleBuildVersion = "0.0.67";
+    RV.expectedVersion = "0.0.68";
+    RV.moduleBuildVersion = "0.0.68";
 }
 
 function warnStaleCompendiumPacks() {
     if (!game.user?.isGM) return;
-    const STALE_PACK_NAMES = ["reminder-votes-macros", "rv-mission-control", "rv-mission-control-0059", "rv-mission-control-0060", "rv-mission-control-0061", "rv-mission-control-0062", "rv-mission-control-0063", "rv-mission-control-0064", "rv-mission-control-0065", "rv-mission-control-0066"];
+    const STALE_PACK_NAMES = ["reminder-votes-macros", "rv-mission-control", "rv-mission-control-0059", "rv-mission-control-0060", "rv-mission-control-0061", "rv-mission-control-0062", "rv-mission-control-0063", "rv-mission-control-0064", "rv-mission-control-0065", "rv-mission-control-0066", "rv-mission-control-0067"];
     const found = [];
     for (const staleName of STALE_PACK_NAMES) {
         const stale = game.packs?.get?.(`${NS}.${staleName}`)
@@ -4990,8 +5131,8 @@ function initializeReminderVotesModule() {
     ensureReminderVotesState();
     RV.macroModeActive = false;
     RV.moduleModeActive = true;
-    RV.expectedVersion = "0.0.67";
-    RV.moduleBuildVersion = "0.0.67";
+    RV.expectedVersion = "0.0.68";
+    RV.moduleBuildVersion = "0.0.68";
     RV.missionControlAutoOpenOnReady = false;
     RV.backgroundPollingMode = "event-driven";
     RV.externalGifPreloaded = false;
@@ -5012,7 +5153,29 @@ function initializeReminderVotesModule() {
     window.reminder_votes_ctrlaltdefeat.whisperMissingMvpVoters = whisperMissingMvpVoters;
     window.reminder_votes_ctrlaltdefeat.forceLaunchClosingPollFromMvp = forceLaunchClosingPollFromMvp;
 
-    console.log("Reminder&Votes CtrlAltDefeat v0.0.67 ready for", game.user.name);
+    console.log("Reminder&Votes CtrlAltDefeat v0.0.68 ready for", game.user.name);
+}
+
+async function migrateLegacyContentFlagsToWorldSettings() {
+    if (!game.user?.isGM) return;
+    try {
+        const hasWorldContent = !!readSettingObject(CUSTOM_CONTENT_SETTING);
+        const legacyContent = game.user?.getFlag?.("world", MC_CUSTOM_CONTENT_FLAG);
+        if (!hasWorldContent && legacyContent && typeof legacyContent === "object") {
+            await game.settings.set(NS, CUSTOM_CONTENT_SETTING, JSON.parse(JSON.stringify(legacyContent)));
+            await game.user.unsetFlag("world", MC_CUSTOM_CONTENT_FLAG);
+            console.log(`${NS}: migrated Configure Content from user flag to world setting`);
+        }
+        const hasWorldSounds = !!readSettingObject(SOUND_PREFS_SETTING);
+        const legacySounds = game.user?.getFlag?.("world", MC_SOUND_PREFS_FLAG);
+        if (!hasWorldSounds && legacySounds && typeof legacySounds === "object") {
+            await game.settings.set(NS, SOUND_PREFS_SETTING, JSON.parse(JSON.stringify(legacySounds)));
+            await game.user.unsetFlag("world", MC_SOUND_PREFS_FLAG);
+            console.log(`${NS}: migrated Session Sounds from user flag to world setting`);
+        }
+    } catch (err) {
+        console.warn(`${NS}: legacy content migration skipped`, err);
+    }
 }
 
 Hooks.once("init", () => {
@@ -5022,4 +5185,5 @@ Hooks.once("init", () => {
 Hooks.once("ready", () => {
     // Mission Control must NOT auto-open on world load.
     initializeReminderVotesModule();
+    migrateLegacyContentFlagsToWorldSettings();
 });
