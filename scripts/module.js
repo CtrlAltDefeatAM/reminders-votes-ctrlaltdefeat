@@ -1,5 +1,5 @@
 // =============================================================
-// Reminder&Votes-CtrlAltDefeat (module) v0.0.68 — settings, pop-out, event-driven idle
+// Reminder&Votes-CtrlAltDefeat (module) v0.0.69 — settings, pop-out, event-driven idle
 // Module id: reminder_votes_ctrlaltdefeat
 // Converted from ReminderVotesV14_TestMacro.js (working source of truth).
 // Vote listeners auto-register for EVERY client on ready.
@@ -45,8 +45,8 @@ if (!window[NS]) {
     window[NS] = {
         macroModeActive: false,
         moduleModeActive: true,
-        expectedVersion: "0.0.68",
-        moduleBuildVersion: "0.0.68",
+        expectedVersion: "0.0.69",
+        moduleBuildVersion: "0.0.69",
         handlersRegistered: false,
         hooksInitialized: false,
         registerVoteListenersCalled: false,
@@ -196,8 +196,8 @@ if (!window[NS]) {
 const RV = window[NS];
 RV.macroModeActive = false;
 RV.moduleModeActive = true;
-RV.expectedVersion = "0.0.68";
-RV.moduleBuildVersion = "0.0.68";
+RV.expectedVersion = "0.0.69";
+RV.moduleBuildVersion = "0.0.69";
 RV.closingPollExpectedVoterIdsByPoll = RV.closingPollExpectedVoterIdsByPoll || {};
 RV.reviewRequestPostedForPollIds = RV.reviewRequestPostedForPollIds || {};
 
@@ -2687,9 +2687,9 @@ function runDiagnostic() {
     {
         const mod = game.modules?.get?.(NS);
         const loadedVer = mod?.version ?? "(not loaded)";
-        add("Expected version", true, "0.0.68");
+        add("Expected version", true, "0.0.69");
         add("Loaded module version", !!mod?.version, loadedVer, !mod?.version);
-        add("Version matches 0.0.68", loadedVer === "0.0.68", loadedVer);
+        add("Version matches 0.0.69", loadedVer === "0.0.69", loadedVer);
         add("Module mode active", RV.moduleModeActive === true, RV.moduleModeActive ? "yes" : "no");
         add("Macro mode active", RV.macroModeActive !== true, RV.macroModeActive ? "yes (unexpected)" : "no");
         add("Module id matches reminder_votes_ctrlaltdefeat", mod?.id === NS, mod?.id ?? "(missing)");
@@ -5109,13 +5109,13 @@ function ensureReminderVotesState() {
     }
     RV.macroModeActive = false;
     RV.moduleModeActive = true;
-    RV.expectedVersion = "0.0.68";
-    RV.moduleBuildVersion = "0.0.68";
+    RV.expectedVersion = "0.0.69";
+    RV.moduleBuildVersion = "0.0.69";
 }
 
 function warnStaleCompendiumPacks() {
     if (!game.user?.isGM) return;
-    const STALE_PACK_NAMES = ["reminder-votes-macros", "rv-mission-control", "rv-mission-control-0059", "rv-mission-control-0060", "rv-mission-control-0061", "rv-mission-control-0062", "rv-mission-control-0063", "rv-mission-control-0064", "rv-mission-control-0065", "rv-mission-control-0066", "rv-mission-control-0067"];
+    const STALE_PACK_NAMES = ["reminder-votes-macros", "rv-mission-control", "rv-mission-control-0059", "rv-mission-control-0060", "rv-mission-control-0061", "rv-mission-control-0062", "rv-mission-control-0063", "rv-mission-control-0064", "rv-mission-control-0065", "rv-mission-control-0066", "rv-mission-control-0067", "rv-mission-control-0068"];
     const found = [];
     for (const staleName of STALE_PACK_NAMES) {
         const stale = game.packs?.get?.(`${NS}.${staleName}`)
@@ -5131,8 +5131,8 @@ function initializeReminderVotesModule() {
     ensureReminderVotesState();
     RV.macroModeActive = false;
     RV.moduleModeActive = true;
-    RV.expectedVersion = "0.0.68";
-    RV.moduleBuildVersion = "0.0.68";
+    RV.expectedVersion = "0.0.69";
+    RV.moduleBuildVersion = "0.0.69";
     RV.missionControlAutoOpenOnReady = false;
     RV.backgroundPollingMode = "event-driven";
     RV.externalGifPreloaded = false;
@@ -5153,7 +5153,7 @@ function initializeReminderVotesModule() {
     window.reminder_votes_ctrlaltdefeat.whisperMissingMvpVoters = whisperMissingMvpVoters;
     window.reminder_votes_ctrlaltdefeat.forceLaunchClosingPollFromMvp = forceLaunchClosingPollFromMvp;
 
-    console.log("Reminder&Votes CtrlAltDefeat v0.0.68 ready for", game.user.name);
+    console.log("Reminder&Votes CtrlAltDefeat v0.0.69 ready for", game.user.name);
 }
 
 async function migrateLegacyContentFlagsToWorldSettings() {
@@ -5187,3 +5187,4 @@ Hooks.once("ready", () => {
     initializeReminderVotesModule();
     migrateLegacyContentFlagsToWorldSettings();
 });
+
